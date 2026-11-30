@@ -222,7 +222,7 @@ class DocumentSplitNode(BaseNode):
         for index, chunk in enumerate(chunks):
             sub_sections.append({
                 "body": chunk,
-                "title": f'{title}_{index}',
+                "title": f'{title}_{index+1}',
                 "parent_title": parent_title,
                 "file_title": file_title
             })
