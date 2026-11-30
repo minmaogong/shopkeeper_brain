@@ -1,3 +1,5 @@
+import json
+import os
 import re
 from typing import Tuple, List, Dict, Any
 
@@ -27,13 +29,16 @@ class DocumentSplitNode(BaseNode):
         sections: List[Dict[str, Any]] = self._split_by_headings(md_content, file_title)
 
         # 3. 二次切分或者合并
-        self._split_and_merge(sections, max_content_length, min_content_length)
+        final_sections = self._split_and_merge(sections, max_content_length, min_content_length)
 
         # 4. 组装成chunk对象
+        final_chunks = self._assemble_chunks(final_sections)
 
         # 5. 备份（观察）
+        self._backup_chunks(state, final_chunks)
 
         # 6. 更新state (chunks)
+        state["chunks"] = final_chunks
 
         # 7. 返回state
         return state
@@ -267,6 +272,55 @@ class DocumentSplitNode(BaseNode):
         final_sections.append(current_section)
 
         return final_sections
+
+    def _assemble_chunks(self, final_sections: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        组装最后的chunks
+        Args:
+            final_sections:
+
+        Returns:
+
+        """
+        final_chunks = []
+        for section in final_sections:
+            title = section.get("title")
+            file_title = section.get("file_title")
+            parent_title = section.get("parent_title")
+            body = section.get("body")
+            content = f"{title}\n\n{body}" # 标题注入到内容中
+
+            final_chunks.append({
+                "title": title, # 用于检索结果展示
+                "file_title": file_title, # 用于溯源：来自哪个文档
+                "parent_title": parent_title, # 用于溯源：来自哪个章节
+                "content": content # 用于向量嵌入和 LLM 上下文
+            })
+
+        self.logger.info(f"最终切割后能够进入到嵌入节点的chunk个数：{len(final_chunks)}")
+        return final_chunks
+
+    def _backup_chunks(self, state: ImportGraphState, final_chunks: List[Dict[str, Any]]):
+        """
+        将切分结果备份到 JSON 文件
+        Args:
+            state:
+            final_chunks:
+
+        Returns:
+
+        """
+        local_dir = state.get("file_dir", "")
+        if not local_dir:
+            return
+
+        try:
+            os.makedirs(local_dir, exist_ok=True) # exist_ok=True: 如果目录已经存在，则不会抛出异常
+            output_path = os.path.join(local_dir, "chunks.json") # os.path.join() 方法用于将多个路径组合后返回
+            with open(output_path, "w", encoding="utf-8") as f:
+                json.dump(final_chunks, f, ensure_ascii=False, indent=2) # ensure_ascii=False: 保留中文字符，indent=2: 缩进2个空格 json.dump() 方法将 Python 对象编码成 JSON 字符串，并写入文件。json.dumps() 方法将 Python 对象编码成 JSON 字符串，并返回字符串。
+        except Exception as e:
+            self.logger.error(f"备份失败：{e}")
 
 
 if __name__ == '__main__':
