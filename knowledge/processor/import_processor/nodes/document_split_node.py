@@ -243,6 +243,31 @@ class DocumentSplitNode(BaseNode):
             贪心累加算法
         """
 
+        # 1. 初始化
+        current_section = current_sections[0]
+        final_sections = []
+
+        # 2. 遍历合并
+        for next_section in current_sections[1:]:
+            same_parent = (current_section['parent_title'] == next_section['parent_title'])
+
+            if same_parent and len(current_section.get('body')) < min_content_length:
+                # 合并body
+                current_section['body'] = (
+                    current_section.get("body").rstrip() + "\n\n" + next_section.get("body").lstrip() # rstrip()去掉右边的空白字符，lstrip()去掉左边的空白字符
+                )
+                # 标题回退为父标题
+                current_section["title"] = current_section["parent_title"]
+            else:
+                # 封箱
+                final_sections.append(current_section)
+                current_section = next_section
+
+        # 最后一个封箱
+        final_sections.append(current_section)
+
+        return final_sections
+
 
 if __name__ == '__main__':
 
