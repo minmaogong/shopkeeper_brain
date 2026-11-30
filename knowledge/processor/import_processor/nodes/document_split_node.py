@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 from typing import Tuple, List, Dict, Any
@@ -9,6 +10,7 @@ from knowledge.processor.import_processor.base import BaseNode, setup_logging, T
 from knowledge.processor.import_processor.state import ImportGraphState
 from knowledge.processor.import_processor.exceptions import StateFieldError, ValidationError
 from knowledge.processor.import_processor.config import ImportConfig, get_config
+from knowledge.utils.markdown_util import MarkdownTableLinearizer
 
 class DocumentSplitNode(BaseNode):
     name = 'document_split_node'
@@ -190,6 +192,12 @@ class DocumentSplitNode(BaseNode):
         parent_title = section.get("parent_title") # 父标题
         file_title = section.get("file_title") # 文件标题
 
+        if "<table>" in body:
+            self.logger.info("检测到section中有表格")
+            body = MarkdownTableLinearizer.process(body)
+            section["body"] = body
+
+
         # 2. 判断当前section的内容长度是否超过阈值
         title_prefix = f"{title}\n\n"
         total_length = len(title_prefix) + len(body)
@@ -324,6 +332,7 @@ class DocumentSplitNode(BaseNode):
 
 
 if __name__ == '__main__':
+    setup_logging(level=logging.INFO)
 
     document_split_node = DocumentSplitNode()
 
@@ -335,6 +344,7 @@ if __name__ == '__main__':
     init_state = {
         "file_title": "万用表的使用",
         "md_content": md_content,
+        "file_dir": r"../temp_dir"
     }
     document_split_node.process(init_state)
 
