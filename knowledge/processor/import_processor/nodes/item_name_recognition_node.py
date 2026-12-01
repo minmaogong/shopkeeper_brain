@@ -1,9 +1,13 @@
 from typing import List, Tuple, Dict, Any
 
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import SystemMessage, HumanMessage
 from knowledge.processor.import_processor.base import BaseNode, setup_logging, T
 from knowledge.processor.import_processor.state import ImportGraphState
-from knowledge.processor.import_processor.exceptions import ValidationError, StateFieldError
+from knowledge.processor.import_processor.exceptions import ValidationError, StateFieldError, LLMError
 from knowledge.processor.import_processor.config import get_config, ImportConfig
+from knowledge.utils.client.ai_clients import AIClients
+from knowledge.prompts.import_prompt import ITEM_NAME_SYSTEM_PROMPT, ITEM_NAME_USER_PROMPT_TEMPLATE
 
 class ItemNameRecognitionNode(BaseNode):
     name = "item_name_recognition_node"
@@ -27,8 +31,12 @@ class ItemNameRecognitionNode(BaseNode):
         # 2. 构建上下文
         item_name_context = self._prepare_llm_context(chunks, item_name_chunk_k)
 
-        # 3. 调用LLM模型
+        # 3. 调用LLM模型 提取商品名
+        item_name = self._recognition_item_name(item_name_context, file_title)
 
+        # 4. 向量化
+
+        # 5. 入库
 
 
         return state
@@ -95,6 +103,36 @@ class ItemNameRecognitionNode(BaseNode):
             final_context.append(splice_context)
 
         return "\n".join(final_context)
+
+    def _recognition_item_name(self, item_name_context: str, file_title: str) -> str:
+        # 1. 调用LLM客户端
+        try:
+            llm_client: ChatOpenAI = AIClients.get_llm_client(response_format=False)
+        except ConnectionError as e:
+            self.logger.error(f"LLM客户端获取失败: {e}")
+            raise LLMError(message=f"LLM客户端获取失败: {e}")
+
+        # 2.1 获取商品名识别的llm系统提示词
+        system_prompt = ITEM_NAME_SYSTEM_PROMPT
+
+        #2.2 获取商品名识别的llm用户提示词
+        user_prompt = ITEM_NAME_USER_PROMPT_TEMPLATE.format(file_title=file_title, context=item_name_context)
+
+        try:
+            # 3. 调用LLM模型 返回的是AIMessage对象
+            llm_response = llm_client.invoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=user_prompt)
+            ])
+
+            # 4. 获取AI回复的具体内容
+            llm_result = llm_response.content.strip("") # 去掉首尾的空格和换行符
+            self.logger.info(f"LLM提取商品名成功: {llm_result}")
+            return llm_result
+        except Exception as e:
+            self.logger.error(f"LLM提取商品名失败: {e}")
+            raise LLMError(message=f"LLM提取商品名失败: {e}")
+
 
 
 
