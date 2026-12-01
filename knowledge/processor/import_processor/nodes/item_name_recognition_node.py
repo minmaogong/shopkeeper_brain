@@ -9,6 +9,7 @@ from knowledge.processor.import_processor.state import ImportGraphState
 from knowledge.processor.import_processor.exceptions import ValidationError, StateFieldError, LLMError
 from knowledge.processor.import_processor.config import get_config, ImportConfig
 from knowledge.utils.client.ai_clients import AIClients
+from knowledge.utils.client.storage_clients import StorageClients
 from knowledge.prompts.import_prompt import ITEM_NAME_SYSTEM_PROMPT, ITEM_NAME_USER_PROMPT_TEMPLATE
 
 class ItemNameRecognitionNode(BaseNode):
@@ -40,7 +41,7 @@ class ItemNameRecognitionNode(BaseNode):
         dense_vector, sparse_vector = self._embedding_item_name(item_name)
 
         # 5. 入库
-
+        self._insert_milvus(dense_vector, sparse_vector, file_title, item_name)
 
         return state
 
@@ -182,6 +183,41 @@ class ItemNameRecognitionNode(BaseNode):
         except Exception as e:
             self.logger.error(f"BGE-M3嵌入模型计算{item_name}向量失败，原因: {e}")
             return None, None
+
+    def _insert_milvus(self, dense_vector: List, sparse_vector: Dict[str, Any], file_title: str, item_name: str):
+        """
+        将LLM提取的商品名的稠密向量和稀疏向量插入到Milvus中
+        row行记录{"dense_vector": [], "sparse_vector": {}, "file_title: "", "item_name": ""}
+        Args:
+            dense_vector: 商品名的稠密向量
+            sparse_vector: 商品名的稀疏向量
+            file_title: 文档标题
+            item_name: 商品名
+
+        Returns:
+
+        """
+        # 1. 判断稠密向量和稀疏向量是否都存在
+        if not dense_vector or not sparse_vector:
+            return
+
+        # 2. 获取Milvus客户端
+        try:
+            milvus_client = StorageClients.get_milvus_client()
+        except ConnectionError as e:
+            self.logger.error(f"Milvus客户端获取失败: {e}")
+            return
+
+        # 3. Milvus三大核心概念（集合：Collection[1.集合名 2.约束：schema 3.索引]）
+        # 3.1 集合名：表名，类似于归纳数据的容器
+        # 3.2 约束：字段的长度、字段的类型、字段是否唯一、字段是否可以为空等
+        # 3.3 索引：类似于数据库的索引，方便快速检索数据，Milvus支持多种索引类型，如IVF_FLAT、IVF_SQ8、HNSW等
+        # 索引：本质就是算法（图，树，hash..），目的：提高检索【查询】效率。milvus中不管稠密向量索引还是稀疏向量索引都是为了能够快速找到和问题相似的向量。
+        # 使用Milvus的流程：1:创建集合（约束、索引） 2：插入数据 3:查询/检索
+
+        # 4.创建Milvus集合
+
+
 
 
 
