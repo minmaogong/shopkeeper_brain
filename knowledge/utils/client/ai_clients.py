@@ -4,6 +4,7 @@ from typing import Optional
 from openai import OpenAI
 from dotenv import load_dotenv
 from langchain_openai import  ChatOpenAI
+from pymilvus.model.hybrid import BGEM3EmbeddingFunction
 
 from knowledge.utils.client.base import BaseClientManager, logger
 
@@ -18,6 +19,9 @@ class AIClients(BaseClientManager):
 
     _openai_llm_client: Optional[ChatOpenAI] = None
     _openai_llm_lock = threading.Lock()
+
+    _bge_m3_client: Optional[BGEM3EmbeddingFunction] = None
+    _bge_m3_lock = threading.Lock()
 
     # ── OpenAI / VLM ──
 
@@ -74,6 +78,28 @@ class AIClients(BaseClientManager):
         except Exception as e:
             logger.error(f"ChatOpenAI 客户端创建失败: {e}")
             raise ConnectionError(f"ChatOpenAI 连接失败: {e}") from e
+
+    # ── BAAI / BGE ──
+
+    @classmethod
+    def get_bge_m3_client(cls) -> BGEM3EmbeddingFunction:
+        return cls._get_or_create("_bge_m3_client", cls._bge_m3_lock, cls._create_bge_m3_client)
+
+    @classmethod
+    def _create_bge_m3_client(cls) -> BGEM3EmbeddingFunction:
+        try:
+            model_name = cls._require_env("BGE_M3_PATH")
+            device = cls._require_env("BGE_DEVICE")
+            use_fp16 = cls._require_env("BGE_FP16")
+            bge_m3_ef = BGEM3EmbeddingFunction(model_name=model_name, device=device, use_fp16=use_fp16)
+            logger.info(f"BGE_M3嵌入模型客户端初始化成功 ")
+            return bge_m3_ef
+
+        except EnvironmentError:
+            raise
+        except Exception as e:
+            logger.error(f"BGE_M3嵌入模型客户端创建失败: {e}")
+            raise ConnectionError(f"BGE_M3嵌入模型客户端创建失败: {e}") from e
 
 
 if __name__ == '__main__':

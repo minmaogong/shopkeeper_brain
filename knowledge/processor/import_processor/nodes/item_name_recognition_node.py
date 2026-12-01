@@ -1,7 +1,9 @@
-from typing import List, Tuple, Dict, Any
+from typing import List, Tuple, Dict, Any, Optional
 
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
+from pymilvus.model.hybrid import BGEM3EmbeddingFunction
+
 from knowledge.processor.import_processor.base import BaseNode, setup_logging, T
 from knowledge.processor.import_processor.state import ImportGraphState
 from knowledge.processor.import_processor.exceptions import ValidationError, StateFieldError, LLMError
@@ -34,7 +36,8 @@ class ItemNameRecognitionNode(BaseNode):
         # 3. 调用LLM模型 提取商品名
         item_name = self._recognition_item_name(item_name_context, file_title)
 
-        # 4. 向量化
+        # 4. 向量化（嵌入模型：1.OpenAIEmbedding(OpenAI) 2.文本嵌入模型（text-embedding-v(x)）(灵积服务平台：dashscope，由阿里云百炼提供，属于Qwen3-Embedding系列) 3.bge(bge-m3, 支持混合向量【稠密（适合语义、相似性匹配）、稀疏（适合精确匹配）】)）
+        dense_vector, sparse_vector = self._embedding_item_name(item_name)
 
         # 5. 入库
 
@@ -127,11 +130,60 @@ class ItemNameRecognitionNode(BaseNode):
 
             # 4. 获取AI回复的具体内容
             llm_result = llm_response.content.strip("") # 去掉首尾的空格和换行符
-            self.logger.info(f"LLM提取商品名成功: {llm_result}")
+            if not llm_result or llm_result == "UNKNOWN":
+                self.logger.error(f"LLM提取商品名失败，返回结果为空或UNKNOWN，降级使用文档标题作为商品名: {file_title}")
+                return file_title
+            self.logger.info(f"LLM为文档：{file_title} 提取的商品名为: {llm_result}")
             return llm_result
         except Exception as e:
-            self.logger.error(f"LLM提取商品名失败: {e}")
-            raise LLMError(message=f"LLM提取商品名失败: {e}")
+            self.logger.error(f"LLM提取商品名失败: {e}，降级使用文档标题作为商品名: {file_title}")
+            return file_title
+
+    def _embedding_item_name(self, item_name: str)-> Tuple[Optional[List], Optional[Dict[str, Any]]]:
+        """
+        商品名嵌入
+        Args:
+            item_name:
+
+        Returns:
+            返回稠密向量和稀疏向量
+            稀疏向量是一个字典，{token_id: 权重}
+        """
+
+        # 1. 获取到嵌入模型
+        try:
+            bge_m3_client:BGEM3EmbeddingFunction = AIClients.get_bge_m3_client()
+        except ConnectionError as e:
+            self.logger.error(f"嵌入模型客户端获取失败: {e}")
+            return None, None
+
+        try:
+            # 2. 计算稠密和稀疏向量
+            vector_result = bge_m3_client.encode_documents(documents=[item_name])
+
+            # 3. 解析稠密向量和稀疏向量
+            # 3.1 获取稠密向量
+            dense_vector = vector_result.get("dense")[0].tolist()
+            # 3.2 获取稀疏向量矩阵csr(解开)
+            sparse_csr = vector_result.get("sparse")
+            # 3.2.1 获取行索引
+            start_index = sparse_csr.indptr[0]
+            end_index = sparse_csr.indptr[1]
+            # 3.2.2 获取token_id
+            token_id = sparse_csr.indices[start_index:end_index].tolist()
+            # 3.2.3 获取权重weight
+            weight = sparse_csr.data[start_index:end_index].tolist()
+            # 3.2.4 构建稀疏向量字典{token_id: 权重}
+            sparse_vector = dict(zip(token_id, weight))
+
+            self.logger.info(f"计算出来的稠密向量的维度是: {len(dense_vector)}")
+
+            return dense_vector, sparse_vector
+        except Exception as e:
+            self.logger.error(f"BGE-M3嵌入模型计算{item_name}向量失败，原因: {e}")
+            return None, None
+
+
 
 
 
