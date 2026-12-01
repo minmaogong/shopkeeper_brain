@@ -2,6 +2,7 @@ from typing import List, Tuple, Dict, Any, Optional
 
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
+from pymilvus import MilvusClient, DataType
 from pymilvus.model.hybrid import BGEM3EmbeddingFunction
 
 from knowledge.processor.import_processor.base import BaseNode, setup_logging, T
@@ -203,7 +204,7 @@ class ItemNameRecognitionNode(BaseNode):
 
         # 2. 获取Milvus客户端
         try:
-            milvus_client = StorageClients.get_milvus_client()
+            milvus_client: MilvusClient = StorageClients.get_milvus_client()
         except ConnectionError as e:
             self.logger.error(f"Milvus客户端获取失败: {e}")
             return
@@ -215,7 +216,49 @@ class ItemNameRecognitionNode(BaseNode):
         # 索引：本质就是算法（图，树，hash..），目的：提高检索【查询】效率。milvus中不管稠密向量索引还是稀疏向量索引都是为了能够快速找到和问题相似的向量。
         # 使用Milvus的流程：1:创建集合（约束、索引） 2：插入数据 3:查询/检索
 
-        # 4.创建Milvus集合
+        # 4. 获取集合名字
+        item_name_collection_name = self.config.item_name_collection
+
+        # 5.创建Milvus集合(幂等性校验)
+        if not milvus_client.has_collection(item_name_collection_name):
+            self._create_item_name_collection(item_name_collection_name, milvus_client)
+
+        # 6. 构建数据行
+
+        # 7. 插入数据
+
+    def _create_item_name_collection(self, item_name_collection_name: str, milvus_client: MilvusClient):
+        """
+        创建商品名集合
+        Args:
+            item_name_collection_name: 集合的名字
+            milvus_client: milvus客户端
+
+        Returns:
+
+        """
+
+        # 1. 创建schema约束
+        schema = milvus_client.create_schema()
+        # 1.1 创建主键字段的约束
+        schema.add_field(field_name="pk", datatype=DataType.VARCHAR, is_primary=True, auto_id=True, length=10)
+        # 1.2 创建标量字段的约束
+        schema.add_field(field_name="file_title", datatype=DataType.VARCHAR, length=65535)
+        schema.add_field(field_name="item_name", datatype=DataType.VARCHAR, length=65535)
+        # 1.3 创建向量字段的约束
+        schema.add_field(field_name="dense_vector", datatype=DataType.FLOAT_VECTOR, dim=1024)
+        schema.add_field(field_name="sparse_vector", datatype=DataType.SPARSE_FLOAT_VECTOR)
+
+        # 2. 创建索引
+        index_params = milvus_client.prepare_index_params()
+
+
+        # 3. 创建集合
+        milvus_client.create_collection(
+            collection_name=item_name_collection_name,
+            schema=schema,
+            index_params=index_params
+        )
 
 
 
