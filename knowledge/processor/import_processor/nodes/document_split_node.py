@@ -326,7 +326,7 @@ class DocumentSplitNode(BaseNode):
             os.makedirs(local_dir, exist_ok=True) # exist_ok=True: 如果目录已经存在，则不会抛出异常
             output_path = os.path.join(local_dir, "chunks.json") # os.path.join() 方法用于将多个路径组合后返回
             with open(output_path, "w", encoding="utf-8") as f:
-                json.dump(final_chunks, f, ensure_ascii=False, indent=2) # ensure_ascii=False: 保留中文字符，indent=2: 缩进2个空格 json.dump() 方法将 Python 对象编码成 JSON 字符串，并写入文件。json.dumps() 方法将 Python 对象编码成 JSON 字符串，并返回字符串。
+                json.dump(final_chunks, f, ensure_ascii=False, indent=4) # ensure_ascii=False: 保留中文字符，indent=4: 缩进4个空格 json.dump() 方法将 Python 对象编码成 JSON 字符串，并写入文件。json.dumps() 方法将 Python 对象编码成 JSON 字符串，并返回字符串。
         except Exception as e:
             self.logger.error(f"备份失败：{e}")
 

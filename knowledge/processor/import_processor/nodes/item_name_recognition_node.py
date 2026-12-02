@@ -335,3 +335,9 @@ if __name__ == '__main__':
     print("提取的商品名:", result.get("item_name"))
     print(f"chunks数量：{len(result.get('chunks', []))}")
     print(f"首个chunk是否含item_name：{'item_name' in result["chunks"][0]}")
+
+
+    with open(chunks_json_path, "w", encoding="utf-8") as f:
+        json.dump(result["chunks"], f, ensure_ascii=False, indent=4)
+
+    print(f"chunks已更新，结果已保存至: {chunks_json_path}")
