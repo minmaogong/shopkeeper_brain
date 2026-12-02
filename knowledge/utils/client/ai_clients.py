@@ -90,7 +90,8 @@ class AIClients(BaseClientManager):
         try:
             model_name = cls._require_env("BGE_M3_PATH")
             device = cls._require_env("BGE_DEVICE")
-            use_fp16 = cls._require_env("BGE_FP16")
+            use_fp16_str = cls._require_env("BGE_FP16")
+            use_fp16 = use_fp16_str.lower() in ("true", "1")
             bge_m3_ef = BGEM3EmbeddingFunction(model_name=model_name, device=device, use_fp16=use_fp16)
             logger.info(f"BGE_M3嵌入模型客户端初始化成功 ")
             return bge_m3_ef
