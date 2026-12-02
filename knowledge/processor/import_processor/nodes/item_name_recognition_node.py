@@ -2,7 +2,7 @@ from typing import List, Tuple, Dict, Any, Optional
 
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage
-from pymilvus import MilvusClient, DataType
+from pymilvus import MilvusClient, DataType, CollectionSchema
 from pymilvus.model.hybrid import BGEM3EmbeddingFunction
 
 from knowledge.processor.import_processor.base import BaseNode, setup_logging, T
@@ -43,6 +43,9 @@ class ItemNameRecognitionNode(BaseNode):
 
         # 5. 入库
         self._insert_milvus(dense_vector, sparse_vector, file_title, item_name)
+
+        # 6. 回填(更新LLM提取到的item_name)
+        self._fill_item_name(state, chunks, item_name)
 
         return state
 
@@ -219,13 +222,26 @@ class ItemNameRecognitionNode(BaseNode):
         # 4. 获取集合名字
         item_name_collection_name = self.config.item_name_collection
 
-        # 5.创建Milvus集合(幂等性校验)
-        if not milvus_client.has_collection(item_name_collection_name):
-            self._create_item_name_collection(item_name_collection_name, milvus_client)
+        try:
+            # 5.创建Milvus集合(幂等性校验)
+            if not milvus_client.has_collection(item_name_collection_name):
+                self._create_item_name_collection(item_name_collection_name, milvus_client)
 
-        # 6. 构建数据行
+            # 6. 构建数据行
+            item_name_data_row = {
+                "file_title": file_title,
+                "item_name": item_name,
+                "dense_vector": dense_vector,
+                "sparse_vector": sparse_vector
+            }
 
-        # 7. 插入数据
+            # 7. 插入数据
+            inserted_result = milvus_client.insert(collection_name=item_name_collection_name, data=[item_name_data_row])
+            self.logger.info(f"插入的结果：{inserted_result}, 主键值：{inserted_result.get("ids")}")
+        except Exception as e:
+            self.logger.error(f"Milvus插入{item_name}向量失败，原因: {e}")
+            return
+
 
     def _create_item_name_collection(self, item_name_collection_name: str, milvus_client: MilvusClient):
         """
@@ -239,18 +255,30 @@ class ItemNameRecognitionNode(BaseNode):
         """
 
         # 1. 创建schema约束
-        schema = milvus_client.create_schema()
+        schema: CollectionSchema = milvus_client.create_schema()
         # 1.1 创建主键字段的约束
-        schema.add_field(field_name="pk", datatype=DataType.VARCHAR, is_primary=True, auto_id=True, length=10)
+        schema.add_field(field_name="pk", datatype=DataType.VARCHAR, is_primary=True, auto_id=True, max_length=10)
         # 1.2 创建标量字段的约束
-        schema.add_field(field_name="file_title", datatype=DataType.VARCHAR, length=65535)
-        schema.add_field(field_name="item_name", datatype=DataType.VARCHAR, length=65535)
+        schema.add_field(field_name="file_title", datatype=DataType.VARCHAR, max_length=65535)
+        schema.add_field(field_name="item_name", datatype=DataType.VARCHAR, max_length=65535)
         # 1.3 创建向量字段的约束
         schema.add_field(field_name="dense_vector", datatype=DataType.FLOAT_VECTOR, dim=1024)
         schema.add_field(field_name="sparse_vector", datatype=DataType.SPARSE_FLOAT_VECTOR)
 
-        # 2. 创建索引
+        # 2. 创建索引(标量字段建立索引 向量字段建立索引)
         index_params = milvus_client.prepare_index_params()
+        index_params.add_index(
+            field_name="dense_vector",
+            index_name="dense_vector_index",
+            index_type="AUTOINDEX", # 稠密向量索引类型一般使用HNSW或者IVF，AUTOINDEX是Milvus的自动索引类型，会根据数据量和向量维度自动选择最合适的索引类型。如果数据量大，内存充足，可以使用HNSW索引类型；如果数据量小，比如小于100w条，就可以使用IVF。IVF是暴力遍历，所以精度高，速度慢；HNSW是近似最近邻搜索，速度快，精度略低。HNSW分层可导航小世界，利用了分层和图机构的特性，在大数据量的情况下，搜索速度快
+            metric_type="COSINE" # 度量类型，COSINE是余弦相似度，L2是欧几里得距离，IP是内积。一般来说，稠密向量使用COSINE或者L2，稀疏向量使用IP。因为Milvus计算出来的稠密向量已经进行了归一化，所以度量类型选择COSINE或者IP效果以牙膏，但是如果使用别的方式计算出来的稠密向量没有经过归一化处理，那么COSINE和IP就不相等
+        )
+        index_params.add_index(
+            field_name="sparse_vector",
+            index_name="sparse_vector_index",
+            index_type="SPARSE_INVERTED_INDEX", # 稀疏向量一般使用稀疏倒排索引类型
+            metric_type="IP" # 稀疏向量度量类型优先选择IP，因为稀疏向量的特点是大部分维度都是0，只有少数维度有值，所以使用IP可以更好地衡量向量之间的相似性
+        )
 
 
         # 3. 创建集合
@@ -260,14 +288,50 @@ class ItemNameRecognitionNode(BaseNode):
             index_params=index_params
         )
 
+        self.logger.info(f"创建{item_name_collection_name}集合成功")
 
+    def _fill_item_name(self, state: ImportGraphState, chunks: List[Dict], item_name: str):
+        """
+        回填item_name
+        位置一：回填chunk 方便下游模型使用
+        位置二：回填state 方便其他节点使用
+        Args:
+            chunks:
+            item_name:
 
+        Returns:
 
+        """
 
+        # 1. 更新chunk的item_name
+        for chunk in chunks:
+            chunk["item_name"] = item_name
 
+        # 2. 更新state的item_name
+        state["item_name"] = item_name
 
+if __name__ == '__main__':
+    import json
+    setup_logging()
 
+    # 1. 读取chunks.json
+    chunks_json_path = r"../temp_dir/chunks.json"
+    with open(chunks_json_path, 'r', encoding='utf-8') as f:
+        chunk_content = json.load(f)
 
+    # 2. 构建state
+    state = {
+        "file_title": "万用表的使用",
+        "chunks": chunk_content
+    }
 
+    # 3. 实例化节点
+    node = ItemNameRecognitionNode()
 
+    # 4. 调用process
+    result = node.process(state)
 
+    # 5. 输出结果
+    print("提取的商品名:", result.get("item_name"))
+    print(f"chunks数量：{len(result.get('chunks', []))}")
+    print(f"首个chunk是否含item_name：{'item_name' in result["chunks"][0]}")
