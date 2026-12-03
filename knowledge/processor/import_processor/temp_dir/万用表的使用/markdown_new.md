@@ -1,4 +1,4 @@
-![RS PRO 品牌标识](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_0_image_0.jpg)
+![RS PRO品牌标识](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_0_image_0.jpg)
 
 **使用说明书**
 
@@ -12,7 +12,7 @@
 
 CE
 
-![RS-12型数字万用表正面面板示意图](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_0_image_7.jpg)
+![RS-12型数字万用表正面结构与功能标识示意图](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_0_image_7.jpg)
 
 ## 安全手册
 
@@ -51,7 +51,7 @@ CE
 
 <strong><u>CAUTION</u></strong>表明此处可能出现危险电压，请避开以免导致仪表的损坏。
 
-![最大输入电压限制标识](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_1_image_17.jpg)
+![最大输入电压警告标识](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_1_image_17.jpg)
 
 请勿连接到500VAC或VDC的电路上。
 
@@ -59,7 +59,7 @@ CE
 
 表明此端口可能出现危险电压。
 
-![双层边框安全标识符号](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_1_image_21.jpg)
+![双层边框安全标识符号（表示双绝缘保护）](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_1_image_21.jpg)
 
 双绝缘保护。
 
@@ -79,7 +79,7 @@ CE
 
 7.背光按键
 
-![数字万用表面板结构与功能标注图](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_2_image_12.jpg)
+![数字万用表面板结构示意图](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_2_image_12.jpg)
 
 ## 功能符号指示
 
@@ -223,7 +223,7 @@ BAT 电池电量不足指示
 
 7. 在显示屏上读取读数。进行mA DC测量时,不断重调功能转盘至低mA DC档位获得高分辨率读数.读数由精确的小数点和数值表示。
 
-![直流电流测量接线示意图：万用表串联接入电路测量负载电流](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_4_image_29.jpg)
+![直流电流测量接线示意图](http://192.168.64.150:9000/knowledge-base-v1/markdown/page_4_image_29.jpg)
 
 ## 电阻测量
 
