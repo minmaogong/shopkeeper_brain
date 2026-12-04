@@ -1,11 +1,14 @@
 import os
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, UploadFile, Depends
 from fastapi.middleware.cors import CORSMiddleware # 跨域中间件
 from starlette.staticfiles import StaticFiles
 
 from knowledge.core.paths import get_front_page_dir
+from knowledge.schema.upload_schema import UploadResponse, TaskStatusResponse
+from knowledge.service.upload_service import UploadService
+from knowledge.core.deps import get_upload_file_service
 
 # 1. 创建fastapi实例
 # 2. 注册路由（将上传请求以及查询导入任务的请求注册到fastapi实例上）
@@ -50,16 +53,25 @@ def register_router(app: FastAPI):
         return {"flag": "success"}
 
     # 1. 上传请求
-    @app.post("/upload")
-    def upload_endpoint():
+    @app.post("/upload", response_model=UploadResponse)
+    def upload_endpoint(file: UploadFile, upload_service: UploadService = Depends(get_upload_file_service)):
         """
         处理文件的上传
+        上传文件的原始名字：万用表的使用.pdf
         Returns:
 
         """
+        # 1. 将床上的文件写入本地临时目录以及远程MinIO中
+        upload_service.
+
+
+        # 2. 运行整个导入的图谱（）
+
+        # 3. 返回上传后的响应（数据模型）
+        return UploadResponse(task_id="", message=f"{file.filename} 上传成功")
 
     # 2. 查询上传任务状态的请求
-    @app.get("/status")
+    @app.get("/status/{task_id}")
     def get_task_status_endpoint():
         """
         查询上传任务的状态
