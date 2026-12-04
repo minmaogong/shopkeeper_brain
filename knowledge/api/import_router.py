@@ -1,7 +1,7 @@
 import os
 
 import uvicorn
-from fastapi import FastAPI, UploadFile, Depends
+from fastapi import FastAPI, UploadFile, Depends, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware # 跨域中间件
 from starlette.staticfiles import StaticFiles
 
@@ -54,7 +54,11 @@ def register_router(app: FastAPI):
 
     # 1. 上传请求
     @app.post("/upload", response_model=UploadResponse)
-    def upload_endpoint(file: UploadFile, upload_service: UploadService = Depends(get_upload_file_service)):
+    def upload_endpoint(
+            file: UploadFile,
+            background_tasks: BackgroundTasks, # 后台任务管理器
+            upload_service: UploadService = Depends(get_upload_file_service) # 依赖注入：获取UploadService实例
+    ):
         """
         处理文件的上传
         上传文件的原始名字：万用表的使用.pdf
@@ -62,19 +66,22 @@ def register_router(app: FastAPI):
 
         """
         # 1. 将床上的文件写入本地临时目录以及远程MinIO中
-        upload_service.
+        task_id, import_file_path, file_dir = upload_service.process_upload_file(file)
 
-
-        # 2. 运行整个导入的图谱（）
+        # 2. 运行整个导入的图谱（耗时：节点多【pdf解析很慢】）后台任务慢慢做
+        background_tasks.add_task(upload_service.run_import_graph, task_id, import_file_path, file_dir)
 
         # 3. 返回上传后的响应（数据模型）
-        return UploadResponse(task_id="", message=f"{file.filename} 上传成功")
+        return UploadResponse(task_id=task_id, message=f"{file.filename} 上传成功")
 
     # 2. 查询上传任务状态的请求
     @app.get("/status/{task_id}")
     def get_task_status_endpoint():
         """
-        查询上传任务的状态
+        查询上传任务: 前端会轮询的调用查询上传任务状态的接口。（1.5s轮询一次）
+        # 轮询： 1.性能 2.实时性
+        # 1.5s--->实时性一般、性能相比极短的时间内轮询高很多。（节点很耗时）
+        #
         Returns:
 
         """
