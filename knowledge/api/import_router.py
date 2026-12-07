@@ -9,6 +9,7 @@ from knowledge.core.paths import get_front_page_dir
 from knowledge.schema.upload_schema import UploadResponse, TaskStatusResponse
 from knowledge.service.upload_service import UploadService
 from knowledge.core.deps import get_upload_file_service
+from knowledge.utils.task_util import get_task_info
 
 # 1. 创建fastapi实例
 # 2. 注册路由（将上传请求以及查询导入任务的请求注册到fastapi实例上）
@@ -76,7 +77,7 @@ def register_router(app: FastAPI):
 
     # 2. 查询上传任务状态的请求
     @app.get("/status/{task_id}")
-    def get_task_status_endpoint():
+    def get_task_status_endpoint(task_id: str):
         """
         查询上传任务: 前端会轮询的调用查询上传任务状态的接口。（1.5s轮询一次）
         # 轮询： 1.性能 2.实时性
@@ -85,6 +86,10 @@ def register_router(app: FastAPI):
         Returns:
 
         """
+
+        task_info = get_task_info(task_id=task_id)
+
+        return TaskStatusResponse(**task_info)
 
 
 if __name__ == '__main__':
