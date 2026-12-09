@@ -149,6 +149,7 @@ class _ItemNameAligner:
 
 
         # 2. 根据混合向量检索到结果做对齐【confirmed/options】
+        confirmed, options = self._align(search_result)
 
         # 3. 返回确定的confirmed容器和options容器
 
@@ -215,6 +216,33 @@ class _ItemNameAligner:
             })
 
         return final_search_result
+
+    def _align(self, search_result: List[Dict[str, Any]]) -> Tuple[List[str], List[str]]:
+        """
+        主要职责：对齐
+        怎么对齐？
+        将什么样的商品名item_name放到confirmed
+        将什么样的商品名item_name放到options
+        将什么样的商品名item_name两个容器都不放
+        制定规则：
+        两个规则: 1.如果从向量数据库中查到的商品名分数比如大于0.7 放到confirmed
+        两个规则：2.如果从向量数据库中查到的商品名分数比如小于等于0.7大于0.45 放到options
+                3.如果从向量数据库中查到的商品名分数小于等于0.45 两个容器都不放
+        疑问： TODO（后续RAG阈值调参）
+        0.7 or 0.45 如何给的？不应该拍脑袋给。压测得到（构建数据集【询问的方式、llm提取到的商品名】 2. 构建阈值集 3.跑完整个流程：得到哪些阈值更适合构建的数据集）
+        Args:
+            search_result: 向量数据库检索到的结果
+
+        Returns:
+            最终两个容器confirmed、options列表中的商品名
+
+        """
+
+        # 1. 定义两个容器
+        confirmed = []
+        options = []
+
+        # 2.
 
 
 
