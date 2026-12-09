@@ -6,6 +6,7 @@ knowledge/processor/import_processor/__pycache__/
 /knowledge/utils/client/__pycache__/
 /knowledge/.env
 /knowledge/processor/import_processor/nodes/__pycache__/
+/knowledge/processor/query_processor/__pycache__/
 /knowledge/prompts/__pycache__/
 /knowledge/core/__pycache__/
 /knowledge/schema/__pycache__/

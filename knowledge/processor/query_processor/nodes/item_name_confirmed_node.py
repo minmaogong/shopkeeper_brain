@@ -9,7 +9,11 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from knowledge.processor.query_processor.base import BaseNode, T
 from knowledge.processor.query_processor.state import QueryGraphState
 from knowledge.utils.client.ai_clients import AIClients
+from knowledge.utils.client.storage_clients import StorageClients
 from knowledge.prompts.query_prompt import ITEM_NAME_USER_EXTRACT_TEMPLATE
+from knowledge.utils.embedding_util import generate_bge_m3_hybrid_vectors
+from knowledge.utils.milvus_util import create_hybrid_search_requests, execute_hybrid_search_query
+from knowledge.processor.query_processor.config import get_config
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -47,10 +51,14 @@ class _ItemNameExtractor:
         item_name_user_prompt = ITEM_NAME_USER_EXTRACT_TEMPLATE.format(history_text=history_context.strip() if history_context else "暂无历史上下文", query=original_query)
 
         # 4. 调用LLM
-        llm_response = llm_client.invoke([
-            SystemMessage(content=item_name_system_prompt),
-            HumanMessage(content=item_name_user_prompt)
-        ])
+        try:
+            llm_response = llm_client.invoke([
+                SystemMessage(content=item_name_system_prompt),
+                HumanMessage(content=item_name_user_prompt)
+            ])
+        except Exception as e:
+            logger.error(f"LLM调用失败，原因：{e}")
+            return llm_result
 
         # 5. 获取LLM输出的内容
         llm_response_content = llm_response.content
@@ -120,7 +128,93 @@ class _ItemNameExtractor:
 
 
 class _ItemNameAligner:
-    pass
+
+    def __init__(self):
+        self._config = get_config()
+
+    def search_and_align(self, item_names: List[str]) -> Tuple[List[str], List[str]]:
+        """
+        检索向量数据库，并且和向量数据库中的商品名对齐 最终返回确定的商品名列表或者模糊的商品名列表
+        Args:
+            item_names: LLM提取的商品名列表
+
+        Returns:
+
+        """
+
+        # 1. 混合检索向量数据库
+        search_result = List[Dict[str, Any]] = self._search_vector(item_names)
+        if not search_result:
+            return [], []
+
+
+        # 2. 根据混合向量检索到结果做对齐【confirmed/options】
+
+        # 3. 返回确定的confirmed容器和options容器
+
+        return [], []
+
+    def _search_vector(self, item_names: List[str]) -> List[Dict[str, Any]]:
+        """
+        对LLM提取到的所有商品名进行向量检索
+        Args:
+            item_names: LLM提取的商品名列表
+
+        Returns:
+            Dict[str, Any]:
+            例子： {"extracted_name": "LLM提取的商品名"， "matches": [{向量库中检索到的文档1}, {向量库中检索到的文档2}]}
+            例子： {"extracted_name": "LLM提取的商品名2"， "matches": [{向量库中检索到的文档1}, {向量库中检索到的文档2}]}
+
+        """
+
+        final_search_result = []
+
+        # 1. 获取Milvus客户端
+        try:
+            milvus_client = StorageClients.get_milvus_client()
+        except ConnectionError as e:
+            logger.error(f"Milvus客户端获取失败 原因： {e}")
+            return final_search_result
+
+        # 2. 获取BGE-M3嵌入模型
+        try:
+            bge_m3_client = AIClients.get_bge_m3_client()
+        except ConnectionError as e:
+            logger.error(f"BGE-M3嵌入模型获取失败 原因： {e}")
+            return final_search_result
+
+        # 3. 商品粮列表向量化（混合向量）
+        try:
+            hybrid_vector_result = generate_bge_m3_hybrid_vectors(model=bge_m3_client, embedding_documents=item_names)
+        except Exception as e:
+            logger.error(f"商品名 {item_names} 嵌入失败 原因： {e}")
+            return final_search_result
+
+        # 4. 混合向量检索
+        for index, item_name in enumerate(item_names):
+            # 4.1 构建稠密以及混合向量的检索请求
+            hybrid_requests = create_hybrid_search_requests(dense_vector=hybrid_vector_result["dense"][index],
+                                          sparse_vector=hybrid_vector_result["sparse"][index])
+            # 4.2 执行混合向量检索
+            hybrid_search_result = execute_hybrid_search_query(milvus_client=milvus_client,
+                                        collection_name=self._config.item_name_collection,
+                                        search_requests=hybrid_requests,
+                                        ranker_weights=(0.5, 0.5),
+                                        norm_score=True,
+                                        limit=5,
+                                        output_fields=["item_name"])
+
+            # 4.3 解析结果
+            matches = [{"score": item_search_result['distance'], "item_name": item_search_result['entity']['item_name']}
+                       for item_search_result in (hybrid_search_result[0] if hybrid_search_result else [])]
+
+            # 4.4 封装
+            final_search_result.append({
+                "extracted_name": item_name,
+                "matches": matches
+            })
+
+        return final_search_result
 
 
 
@@ -173,4 +267,58 @@ class ItemNameConfirmedNode(BaseNode):
         # 3. 利用LLM进行商品名提取和查询重写
         llm_result : Dict[str, Any] = self._extractor.extract_item_name(original_query, history_context)
 
+        # 3.1 获取LLM结果
+        item_names = llm_result.get("item_names")
+        rewritten_query = llm_result.get("rewritten_query")
 
+        # 4. 根据item_names做判断
+        if item_names:
+            confirmed, options = self._aligner.search_and_align(item_names)
+        else:
+            confirmed, options = [], []
+
+        # 5. 决策
+        self._decide(confirmed, options, state, rewritten_query, item_names)
+
+    def _decide(self, confirmed: List[str], options: List[str], state: QueryGraphState, rewritten_query: str, item_names: List[str]):
+        """
+        根据confirmed和options来判断是继续检索还是返回用户提示信息
+        Args:
+            confirmed: 已经确认的商品名列表
+            options: 模糊的商品名列表
+            state: 查询状态
+            rewritten_query: 重写后的问题
+            item_names: LLM提取到的商品名列表
+
+        Returns:
+
+        """
+        if confirmed:
+            # 确认成功：设置 item_names 和 rewritten_query
+            # state 中没有 answer -> main_graph 条件边走 “继续检索”
+            state['item_names'] = confirmed
+            state['rewritten_query'] = rewritten_query
+
+        elif options:
+            # 有候选：设置 answer 为反问文案
+            # state 中有 answer -> main_graph 条件边走 “直接返回”
+            state['answer'] = (
+                f"我不确定您制定的是哪款产品。"
+                f"您是在询问以下产品吗：{'、'.join(options)}？"
+            )
+        else:
+            # 无匹配： 设置 answer 为无法识别文案
+            state['answer'] = "抱歉，我无法识别您询问的具体产品名称，请提供更准确的产品名称或型号。"
+
+
+
+if __name__ == '__main__':
+    item_name_confirmed_node = ItemNameConfirmedNode()
+
+    init_state = {
+        "original_query": "RS-12数字万用表测量电阻和华为擎云 L420x 服务器的电流有什么区别？"
+    }
+
+    llm_result = item_name_confirmed_node(init_state)
+
+    print(llm_result)
