@@ -152,8 +152,10 @@ class _ItemNameAligner:
         confirmed, options = self._align(search_result)
 
         # 3. 返回确定的confirmed容器和options容器
+        if len(confirmed) > 1:
+            confirmed = self._item_name_score_filter(confirmed, search_result)
 
-        return [], []
+        return confirmed, options
 
     def _search_vector(self, item_names: List[str]) -> List[Dict[str, Any]]:
         """
@@ -230,6 +232,10 @@ class _ItemNameAligner:
                 3.如果从向量数据库中查到的商品名分数小于等于0.45 两个容器都不放
         疑问： TODO（后续RAG阈值调参）
         0.7 or 0.45 如何给的？不应该拍脑袋给。压测得到（构建数据集【询问的方式、llm提取到的商品名】 2. 构建阈值集 3.跑完整个流程：得到哪些阈值更适合构建的数据集）
+
+        confirmed容器不应该出现两个一模一样的商品名 ---> 下游检索
+        options容器中不能出现两个一模一样的商品名 ---> 用户展示【也不应该展示两个一模一样的商品名】
+        场景：confirmed中的商品名可能在options出现：如果某个商品名在confirmed中出现，不用再添加到options中
         Args:
             search_result: 向量数据库检索到的结果
 
@@ -242,9 +248,76 @@ class _ItemNameAligner:
         confirmed = []
         options = []
 
-        # 2.
+        # 2. 遍历检索到的所有结果
+        for item_search_result in search_result:
+            # 2.1 获取extracted_name (LLM提取的商品名)
+            llm_extract_item_name = item_search_result.get("extracted_name")
 
+            # 2.2 获取matches（某一个商品名下的搜索结果）
+            item_name_matches = item_search_result.get("matches")
 
+            # 2.3 (可选)对某一个商品名下的搜索结果根据分数进行降序排序
+            item_name_matches_sorted = sorted(item_name_matches, key=lambda x: x["score"], reverse=True)
+
+            # 2.4 （收集 ---> 分数大于0.7的搜索结果：高置信度）
+            high = [h for h in item_name_matches_sorted if h.get("score") > self._config.item_name_high_confidence]
+            # 2.5 高置信度的有
+            if high:
+                # 1）从向量数据库中搜索的商品名如果与LLM提取的商品名相同，最精准
+                extract = next((h for h in high if h.get("item_name") == llm_extract_item_name), None) # next() 函数用于从迭代器中获取下一个元素，如果没有更多元素，则返回默认值 None
+
+                if extract:
+                    picked = extract.get("item_name")
+                    if picked not in confirmed: # 去重（认为有重复的 去重）
+                        confirmed.append(picked)
+                elif len(high) == 1:
+                    picked = high[0].get("item_name")
+                    if picked not in confirmed:
+                        confirmed.append(picked)
+                else:
+                    # 有多个分数比较高的商品名【0.9，0.74，0.71】
+                    top_score = high[0].get("score")
+                    if top_score - high[1]['score'] >= self._config.item_name_score_gap:
+                        picked = high[0].get("item_name")
+                        if picked not in confirmed:
+                            confirmed.append(picked)
+                    else:
+                        for h in high[:self._config.item_name_max_options]:
+                            picked = h.get("item_name")
+                            if picked not in options and picked not in confirmed:
+                                options.append(picked)
+            # 不是高置信度，有可能是中等置信，也有可能不是中等置信
+            else:
+                mid = [m for m in item_name_matches if
+                       m["score"] >= self._config.item_name_mid_confidence
+                       and m.get("item_name") not in options
+                       and m.get("item_name") not in confirmed]
+
+                if mid:
+                    for m in mid[:self._config.item_name_max_options]:
+                        options.append(m.get("item_name")) # 一次循环内部只留三个
+
+        return confirmed, options[:self._config.item_name_max_options] # 最终只留三个可选的商品名给前端
+
+    def _item_name_score_filter(self, confirmed: List[str], search_results: List[Dict[str, Any]]) -> List[str]:
+        # 1. 构建 商品名 -> 最高分数 的映射
+        item_name_score = {}
+        for search_result in search_results:
+            matches = search_result.get("matches", [])
+            for m in matches:
+                score = m.get("score", 0)
+                item_name = m.get("item_name")
+                if item_name in confirmed:
+                    item_name_score[item_name] = max(item_name_score.get(item_name, 0), score)
+
+        # 2. 防御性检查：如果没有收集到任何分数，直接返回原始confirmed
+        if not item_name_score:
+            return confirmed
+
+        # 3. 取出分数最大的作为基准
+        max_score = max(item_name_score.values())
+        return [name for name, score in item_name_score.items()
+                if max_score - score <= self._config.item_name_score_gap]
 
 
 class ItemNameConfirmedNode(BaseNode):
