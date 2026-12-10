@@ -143,7 +143,7 @@ class _ItemNameAligner:
         """
 
         # 1. 混合检索向量数据库
-        search_result = List[Dict[str, Any]] = self._search_vector(item_names)
+        search_result: List[Dict[str, Any]] = self._search_vector(item_names)
         if not search_result:
             return [], []
 
@@ -151,10 +151,11 @@ class _ItemNameAligner:
         # 2. 根据混合向量检索到结果做对齐【confirmed/options】
         confirmed, options = self._align(search_result)
 
-        # 3. 返回确定的confirmed容器和options容器
+        # 3. 差异化过滤
         if len(confirmed) > 1:
             confirmed = self._item_name_score_filter(confirmed, search_result)
 
+        # 4. 返回确定的confirmed容器和options容器
         return confirmed, options
 
     def _search_vector(self, item_names: List[str]) -> List[Dict[str, Any]]:
@@ -378,8 +379,12 @@ class ItemNameConfirmedNode(BaseNode):
         else:
             confirmed, options = [], []
 
+        print(f"LLM提取到的商品名: {item_names}, 重写后的问题: {rewritten_query}, 确认的商品名: {confirmed}, 模糊的商品名: {options}")
+
         # 5. 决策
         self._decide(confirmed, options, state, rewritten_query, item_names)
+
+        return state
 
     def _decide(self, confirmed: List[str], options: List[str], state: QueryGraphState, rewritten_query: str, item_names: List[str]):
         """
@@ -417,7 +422,9 @@ if __name__ == '__main__':
     item_name_confirmed_node = ItemNameConfirmedNode()
 
     init_state = {
-        "original_query": "RS-12数字万用表测量电阻和华为擎云 L420x 服务器的电流有什么区别？"
+        # "original_query": "RS-12数字万用表测量电阻和华为擎云 L420x 服务器的电流有什么区别？"
+        # "original_query": "帮我查一下RS-12数字万用表如何测量电压？"
+        "original_query": "帮我查一下RS-12数字万用表和 H3C LA2608 室内无线网关的区别是什么？"
     }
 
     llm_result = item_name_confirmed_node(init_state)
