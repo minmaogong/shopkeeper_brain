@@ -90,6 +90,18 @@ class HybridVectorSearchNode(BaseNode):
         return rewritten_query, item_names
 
 
+if __name__ == '__main__':
+    import json
+    state = {
+        "rewritten_query": "万用表如何测量电阻",
+        "item_names": ['RS PRO RS-12 型数字万用表'] # 如果与milvus中chunks集合中的item_name不匹配，就有可能导致expr过滤掉所有的chunks，返回空结果
+    }
+
+    vector_search = HybridVectorSearchNode()
+    result = vector_search.process(state)
+
+    for r in result.get("embedding_chunks"):
+        print(json.dumps(r, ensure_ascii=False, indent=2))
 
 
 
