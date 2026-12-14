@@ -1,6 +1,6 @@
 import logging
 from dotenv import load_dotenv
-from typing import Optional, List
+from typing import Optional, List, Any, Dict, Tuple
 
 from pymilvus import MilvusClient, AnnSearchRequest, WeightedRanker
 
@@ -15,7 +15,13 @@ milvus_client: Optional[MilvusClient] = None
 # ---------------------------------------------------------------------
 # 创建混合检索请求
 # ---------------------------------------------------------------------
-def create_hybrid_search_requests(dense_vector: List[float], sparse_vector: dict, dense_params=None, sparse_params=None, expr=None, limit: int=5) -> List[AnnSearchRequest]:
+def create_hybrid_search_requests(dense_vector: List[float],
+                                  sparse_vector: dict,
+                                  dense_params=None,
+                                  sparse_params=None,
+                                  expr=None,
+                                  expr_params=None,
+                                  limit: int=5) -> List[AnnSearchRequest]:
     """
     创建混合检索请求
     Args:
@@ -24,6 +30,7 @@ def create_hybrid_search_requests(dense_vector: List[float], sparse_vector: dict
         dense_params: 稠密向量搜索参数，默认为None
         sparse_params: 稀疏向量搜索参数，默认为None
         expr: 查询表达式，默认为None
+        expr_params: 查询表达式参数，默认为None
         limit: 返回结果数量限制，默认为5
 
     Returns:
@@ -50,6 +57,7 @@ def create_hybrid_search_requests(dense_vector: List[float], sparse_vector: dict
             anns_field="dense_vector",
             param=dense_params,
             expr=expr, # 过滤的条件（表达式写法）
+            expr_params=expr_params,
             limit=limit
         )
 
@@ -59,6 +67,7 @@ def create_hybrid_search_requests(dense_vector: List[float], sparse_vector: dict
             anns_field="sparse_vector",
             param=sparse_params,
             expr=expr,
+            expr_params=expr_params,
             limit=limit
         )
 
@@ -126,3 +135,8 @@ def execute_hybrid_search_query(milvus_client: MilvusClient,
         return res
     except Exception as e:
         raise RuntimeError(f"执行Milvus混合搜索失败（collection={collection_name}）: {e}") from e
+
+def _item_names_filter(item_names: List[str]) -> Tuple[str, Dict[str, Any]]:
+    expr = "item_name in {item_names}" # item_name: Milvus collection中的字段名  {item_names}: 表达式中使用的参数占位符
+    expr_params = {"item_names": item_names} # 为表达式中的参数占位符提供实际的值
+    return expr, expr_params
