@@ -14,7 +14,7 @@ class HybridVectorSearchNode(BaseNode):
 
     def process(self, state: QueryGraphState) -> QueryGraphState:
         # 1. 参数校验
-        rewritten_query, item_names = self._invalidate_state(state)
+        rewritten_query, item_names = self._validate_state(state)
 
         # 2. 获取嵌入模型客户端
         try:
@@ -73,7 +73,7 @@ class HybridVectorSearchNode(BaseNode):
 
 
 
-    def _invalidate_state(self, state: QueryGraphState) -> Tuple[str, List[str]]:
+    def _validate_state(self, state: QueryGraphState) -> Tuple[str, List[str]]:
         # 1. 用户的问题（LLM重写后的）
         rewritten_query = state.get("rewritten_query")
 
